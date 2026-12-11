@@ -6,6 +6,8 @@
 Full technical report: **[`REPORT.md`](./REPORT.md)**
 
 ---
+> **TL;DR:** I ran on the CIFAR-10 CNN setup from the Theta report, comparing direct Adam against a global random subspace (via Efficient Random Projection).
+Without any pretraining, the random subspace reaches 60% accuracy 1.34x faster than direct Adam (1,712.5 vs. 2,287.5 steps) and only stalls during late refinement (60% -> 66%). If Theta's prior helps, it is likely in late-stage polishing rather than replacing early training from random weights.
 
 ## Core Findings
 
