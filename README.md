@@ -13,7 +13,7 @@ Full technical report: **[`REPORT.md`](./REPORT.md)**
 We evaluate a data- and architecture-agnostic global random subspace—implemented via **efficient random projection (ERP)** ($\mathcal{O}(d)$ memory, $\mathcal{O}(d \log d)$ time via spectrum spreading and FFT-based circular convolution)—as a null control for Weight Space Labs' Theta latent-space optimization on the CIFAR-10 small CNN benchmark ($d = 14,666$, $k = 7,333$, 10 seeds).
 
 1. **ERP accelerates early coarse training (0% $\to$ 60%) without any pretraining:**  
-   Up to 60% test accuracy, global ERP reaches 50%, 55%, and 60% in **$1.34$–$1.38\times$ fewer steps than direct Adam** (median 1,712.5 vs. 2,287.5 steps to 60%) while adding only ~11% wall-clock overhead per 1,000 steps (4.25 s $\to$ 4.72 s on a Tesla T4). By stabilizing larger learning rates (`0.01`, which destabilizes direct Adam), dimensionality restriction alone drives rapid traversal from random initialization toward a coarse functional region—leaving little justification for running a 200M–3B Transformer decoder during early training.
+   Up to 60% test accuracy, global ERP reaches 50%, 55%, and 60% in **$1.34$–$`1.38\times`$ fewer steps than direct Adam** (median 1,712.5 vs. 2,287.5 steps to 60%) while adding only ~11% wall-clock overhead per 1,000 steps (4.25 s $\to$ 4.72 s on a Tesla T4). By stabilizing larger learning rates (`0.01`, which destabilizes direct Adam), dimensionality restriction alone drives rapid traversal from random initialization toward a coarse functional region—leaving little justification for running a 200M–3B Transformer decoder during early training.
 2. **Late-stage refinement (60% $\to$ 66%) is where Theta's value should be tested:**  
    ERP stalls only in the final refinement interval (60% $\to$ 66%: 3,950.0 steps vs. 2,712.5 for Adam), where fine-grained tuning hits the approximation ceiling of a fixed linear random subspace. This late-stage polishing regime—evaluated alongside an untrained Theta decoder control to separate nonlinear architectural bias from pretraining—is where Theta's learned weight manifold can genuinely earn its cost.
 3. **Total steps to 66% is not an essential evaluation of Theta:**  
@@ -29,9 +29,9 @@ We evaluate a data- and architecture-agnostic global random subspace—implement
 
 | Condition | 0% $\to$ 50% | 0% $\to$ 55% | **Early/Mid Coarse (0% $\to$ 60%)** | **Late Refinement (60% $\to$ 66%)** | Cumulative Total (0% $\to$ 66%) | Time / 1k steps (T4) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Adam (direct, `lr=0.003`)** | 825.0 | 1,362.5 | 2,287.5 (1.00$\times$) | **2,712.5** | **5,000.0** | 4.25 s |
-| **ERP ($k = d/2$, `lr=0.01`)** | **600.0** | **1,000.0** | **1,712.5** (**1.34$\times$**) | 3,950.0 | 5,662.5 | 4.72 s |
-| **ERP + Norm ($\alpha = 6.0$, `lr=0.01`)** | **600.0** | **1,000.0** | **1,812.5** (**1.26$\times$**) | 4,525.0 | 6,337.5 | 4.83 s |
+| **Adam (direct, `lr=0.003`)** | 825.0 | 1,362.5 | 2,287.5 (1.00&times;) | **2,712.5** | **5,000.0** | 4.25 s |
+| **ERP ($k = d/2$, `lr=0.01`)** | **600.0** | **1,000.0** | **1,712.5** (**1.34&times;**) | 3,950.0 | 5,662.5 | 4.72 s |
+| **ERP + Norm ($\alpha = 6.0$, `lr=0.01`)** | **600.0** | **1,000.0** | **1,812.5** (**1.26&times;**) | 4,525.0 | 6,337.5 | 4.83 s |
 
 ---
 
