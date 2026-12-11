@@ -16,7 +16,7 @@ Weight Space Labs recently introduced Theta, a conditional variational autoencod
 
 The success of latent diffusion models demonstrated that shifting generation and manipulation from high-dimensional raw data spaces into a smooth, learned latent manifold can transform both tractability and inductive bias [Rombach et al., 2022]. Extending this paradigm to the parameter space of neural networks—building on weight-space learning methods such as SANE [Schürholt et al., 2024] and HuggingSANE [Falk et al., 2025]—is a promising research direction. Recently, Weight Space Labs released Theta, a family of conditional variational autoencoders (200M to 3B parameters) pretrained on approximately 170B weight tokens drawn from 50,000 publicly available models [Knyazev et al., 2026].
 
-Among the capabilities demonstrated in the Theta technical report is *latent-space optimization*: rather than updating a target network's weights $\theta \in \mathbb{R}^d$ directly by backpropagation, gradients of the task loss are propagated through a frozen Theta decoder $D$ to update a lower-dimensional latent vector $z \in \mathbb{R}^k$ ($k = d/2$), producing weights $\theta = D(z)$. On a small CIFAR-10 CNN ($d = 14,666$), the report shows that latent-space optimization reaches 66% test accuracy in substantially fewer total steps than standard Adam—up to $2.81\times$ fewer steps relative to the NiNo baseline setup (7,934 steps) and roughly $1.50$–$2.00\times$ fewer relative to tuned Adam (5,656 steps).
+Among the three core capabilities demonstrated in the Theta technical report (*Embed*, *Reconstruct & Refine*, and *Latent-space optimization*), this study focuses on *latent-space optimization*: rather than updating a target network's weights $\theta \in \mathbb{R}^d$ directly by backpropagation, gradients of the task loss are propagated through a frozen Theta decoder $D$ to update a lower-dimensional latent vector $z \in \mathbb{R}^k$ ($k = d/2$), producing weights $\theta = D(z)$. On a small CIFAR-10 CNN ($d = 14,666$), the report shows that latent-space optimization reaches 66% test accuracy in substantially fewer total steps than standard Adam—up to $2.81\times$ fewer steps relative to the NiNo baseline setup (7,934 steps) and roughly $1.50$–$2.00\times$ fewer relative to tuned Adam (5,656 steps).
 
 Conceptually, optimizing $\theta = D(z)$ through a frozen pretrained decoder can be interpreted as imposing a data-driven structural regularizer (a learned generative prior) that constrains optimization to a low-dimensional manifold $\mathcal{M} = \{D(z)\}$ of plausible neural network weights. However, because the latent space has strictly fewer degrees of freedom than the ambient parameter space ($k < d$), an observed reduction in total optimization steps does not by itself establish where or why pretraining on 50,000 models helps. At least three distinct factors are potentially confounded:
 
@@ -82,15 +82,31 @@ $$z \leftarrow z \cdot \min\!\left(1, \frac{\alpha \|\theta_0\|_2}{\|z\|_2}\righ
 
 ## 3. Experiments
 
-### 3.1 Experimental Setup
+### 3.1 Experimental Alignment with Theta's Benchmark
 
-We replicate the small CIFAR-10 CNN benchmark from the NiNo [Knyazev et al., 2025] and Theta [Knyazev et al., 2026] evaluations: a 3-layer convolutional network (16, 32, and 32 channels with $3 \times 3$ kernels, ReLU activations, $2 \times 2$ max pooling after the first two layers, global average pooling, and a linear classifier) with $d = 14,666$ total parameters and latent dimension $k = 7,333$. Models are trained on CIFAR-10 with cross-entropy loss, batch size 128, and constant-learning-rate Adam for up to 10,000 steps. Test accuracy is evaluated every 25 steps on the full 10,000-image test set. Crucially, rather than logging only the final threshold, we record the first step reaching intermediate milestones (50%, 55%, 60%) as well as the 66% target, along with wall-clock time and norm-clipping rate. All experiments were executed on a single NVIDIA Tesla T4 GPU (Google Colaboratory, PyTorch 2.14.1+cu130, CUDA 13.0) with CIFAR-10 resident in GPU memory.
+This control study targets specifically the **CIFAR-10 small CNN task within Theta's *Latent-space optimization* evaluation** [Knyazev et al., 2026]—the flagship task among the three evaluated benchmarks (CIFAR-10 CNN, Tiny ViT, and Higgs MLP), where Theta reported its largest step reduction ($2.81\times$ relative to the NiNo baseline). Table 1 explicitly summarizes which experimental conditions are matched to Theta's benchmark, which elements are intentionally altered to construct the global ERP control, and which low-level implementation details may differ due to independent reimplementation.
+
+**Table 1: Alignment of experimental settings between Theta's latent-space optimization benchmark [Knyazev et al., 2026] and this ERP control study.**
+
+| Dimension | Theta Technical Report (*Latent-space optimization*) | This Control Study | Status |
+| :--- | :--- | :--- | :--- |
+| **Target task & dataset** | CIFAR-10 image classification (10 classes; cross-entropy loss) | CIFAR-10 image classification (10 classes; cross-entropy loss) | **Matched** |
+| **Target architecture** | NiNo C10-16 small 3-layer CNN (16–32–32 channels, $3\times 3$ conv, ReLU, $2\times 2$ max pooling after layers 1–2, GAP, linear head; $d = 14,666$) | Identical 3-layer CNN architecture ($d = 14,666$) | **Matched** |
+| **Compression ratio & latent dim** | $2\times$ compression (256 $\to$ 128 per weight token; effective $k = d/2$) | $2\times$ compression ($k = d/2 = 7,333$) | **Matched** |
+| **Optimizer & reference LR** | Adam (`lr=0.003` for NiNo baseline; tuned LR for tuned Adam and Theta) | Constant-LR Adam (`lr=0.003` reference; 2-seed LR sweep for all conditions) | **Matched** |
+| **Primary metric & seeds** | Median training steps to reach 66% CIFAR-10 test accuracy across 10 random seeds | Median training steps to reach 66% CIFAR-10 test accuracy across 10 random seeds (`seed = 0..9`) | **Matched** |
+| **Latent norm regularization** | Shell constraint keeping $z$ near the Gaussian prior's typical set | `ERP + Norm`: Euclidean ball projection $\|z\|_2 \le \alpha \|\theta_0\|_2$ ($\alpha = 6.0$) | **Matched analogue** |
+| **Weight parameterization** | Frozen pretrained Theta Transformer decoder (or token-wise $128 \times 256$ local random linear decoder) | Global affine ERP subspace $\theta(z) = \theta_0 + R^\top z$ spanning all $d$ weights | **Control variable** |
+| **Diagnostic logging** | Cumulative steps to 66% target accuracy | Intermediate milestones (50%, 55%, 60%, 66%) every 25 steps, interval steps (60% $\to$ 66%), wall-clock time, clip rate | **Extended diagnostic** |
+| **Training loop details** | Official Theta/NiNo notebook setup (exact data augmentation / sampling / init details) | Standalone PyTorch script: batch size 128, channel-wise standardization without data augmentation, default PyTorch initialization, max 10,000 steps | **Independent implementation** |
+
+All experiments were executed on a single NVIDIA Tesla T4 GPU (Google Colaboratory, PyTorch 2.14.1+cu130, CUDA 13.0) with the CIFAR-10 training and test tensors resident in GPU memory. Test accuracy is evaluated every 25 steps on the full 10,000-image test set.
 
 ### 3.2 Stage 1: Learning-Rate Sweep and Norm-Radius Selection
 
-To ensure fair comparison across parameterizations, we first swept learning rates $\eta \in \{0.001, 0.003, 0.01, 0.03\}$ over 2 seeds (`seed = 0, 1`) for each condition. In a preliminary sweep with $\alpha = 2.0$, `ERP + Norm` clipped $z$ on 51.1%–99.7% of steps and failed to reach 66% at any learning rate (median best accuracy 0.4681–0.5833), indicating that $2.0 \|\theta_0\|_2$ overly restricts weight displacement during training. Relaxing the radius to $\alpha = 6.0$ yielded well-behaved, interior optima for all three conditions (Table 1).
+To ensure fair comparison across parameterizations, we first swept learning rates $\eta \in \{0.001, 0.003, 0.01, 0.03\}$ over 2 seeds (`seed = 0, 1`) for each condition. In a preliminary sweep with $\alpha = 2.0$, `ERP + Norm` clipped $z$ on 51.1%–99.7% of steps and failed to reach 66% at any learning rate (median best accuracy 0.4681–0.5833), indicating that $2.0 \|\theta_0\|_2$ overly restricts weight displacement during training. Relaxing the radius to $\alpha = 6.0$ yielded well-behaved, interior optima for all three conditions (Table 2).
 
-**Table 1: Stage 1 learning-rate sweep (2 seeds; median steps to 66% test accuracy, `>10000` indicates non-attainment).**
+**Table 2: Stage 1 learning-rate sweep (2 seeds; median steps to 66% test accuracy, `>10000` indicates non-attainment).**
 
 | Condition | $\eta = 0.001$ | $\eta = 0.003$ | $\eta = 0.01$ | $\eta = 0.03$ | Selected $\eta$ |
 | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -100,9 +116,9 @@ To ensure fair comparison across parameterizations, we first swept learning rate
 
 ### 3.3 Stage 2: Phase-Resolved 10-Seed Benchmark Results
 
-Using the selected learning rates, we ran 10 seeds (`seed = 0..9`), matching the 10-seed median protocol of the Theta technical report. Table 2 separates early-to-mid coarse training (0% $\to$ 60%) from late-stage refinement (60% $\to$ 66%), while Table 3 reports full distribution statistics and wall-clock efficiency.
+Using the selected learning rates, we ran 10 seeds (`seed = 0..9`), matching the 10-seed median protocol of the Theta technical report. Table 3 separates early-to-mid coarse training (0% $\to$ 60%) from late-stage refinement (60% $\to$ 66%), while Table 4 reports full distribution statistics and wall-clock efficiency.
 
-**Table 2: Phase decomposition of 10-seed median steps on CIFAR-10 CNN ($d = 14,666$, $k = 7,333$). Relative speedups are reported as Adam steps divided by method steps.**
+**Table 3: Phase decomposition of 10-seed median steps on CIFAR-10 CNN ($d = 14,666$, $k = 7,333$). Relative speedups are reported as Adam steps divided by method steps.**
 
 | Condition | 0% $\to$ 50% | 0% $\to$ 55% | **Early/Mid Coarse Phase (0% $\to$ 60%)** | **Late Refinement Phase (60% $\to$ 66%)** | Cumulative Total (0% $\to$ 66%) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -110,7 +126,7 @@ Using the selected learning rates, we ran 10 seeds (`seed = 0..9`), matching the
 | **ERP ($k = d/2$, `lr=0.01`)** | **600.0** (**1.38$\times$**) | **1,000.0** (**1.36$\times$**) | **1,712.5** (**1.34$\times$**) | 3,950.0 (0.69$\times$) | 5,662.5 (0.88$\times$) |
 | **ERP + Norm ($\alpha = 6.0$, `lr=0.01`)** | **600.0** (**1.38$\times$**) | **1,000.0** (**1.36$\times$**) | **1,812.5** (**1.26$\times$**) | 4,525.0 (0.60$\times$) | 6,337.5 (0.79$\times$) |
 
-**Table 3: Full 10-seed summary statistics and wall-clock cost (`seed = 0..9`, target test accuracy 66%).**
+**Table 4: Full 10-seed summary statistics and wall-clock cost (`seed = 0..9`, target test accuracy 66%).**
 
 | Condition | LR | Reached | Median Steps | IQR [Q1, Q3] | Mean $\pm$ SD | Best Acc (Med) | Time / 1k steps | Clip Rate |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -123,7 +139,7 @@ Using the selected learning rates, we ran 10 seeds (`seed = 0..9`), matching the
 - **ERP:** `[6925, 5725, 5525, 5625, 5000, 4750, 5700, 7200, 6350, 4550]`
 - **ERP + Norm:** `[6650, 4400, 6100, 6400, 6300, 6375, 5500, 6775, 6500, 6250]`
 
-*Reference 10-seed medians reported in [Knyazev et al., 2026] (for context; see Section 4.4 regarding environment differences):* Adam (NiNo setup, `lr=0.003`): 7,934 steps; Adam (tuned): 5,656 steps; local token-wise random decoder ($128 \times 256$): 5,656 steps; Theta-3B: 3,766 steps; Theta-200M: 3,534 steps; Theta-200M + shell: 2,822 steps.
+*Reference 10-seed medians reported in [Knyazev et al., 2026] (for context; see Table 1 and Section 4.4 regarding environment differences):* Adam (NiNo setup, `lr=0.003`): 7,934 steps; Adam (tuned): 5,656 steps; local token-wise random decoder ($128 \times 256$): 5,656 steps; Theta-3B: 3,766 steps; Theta-200M: 3,534 steps; Theta-200M + shell: 2,822 steps.
 
 An independent prior 10-seed run on the same hardware reproduced the same phase split: both ERP variants led Adam by $1.33$–$1.37\times$ through 60% accuracy (1,712.5–1,737.5 vs. 2,312.5 steps), before stalling between 60% and 66% (total 6,100.0 and 5,912.5 vs. 5,362.5 for Adam).
 
@@ -135,7 +151,7 @@ An independent prior 10-seed run on the same hardware reproduced the same phase 
 
 The central finding of this study is not simply that ERP takes more cumulative steps to reach 66%, but *why* the trajectory splits sharply around 60% accuracy:
 
-1. **Rapid coarse model formation is driven by factor (a) and does not require a pretrained weight manifold.** From random initialization up to 60% test accuracy, ERP consistently outperforms direct Adam by **$1.34$–$1.38\times$** in step count (600.0 vs. 825.0 at 50%; 1,000.0 vs. 1,362.5 at 55%; 1,712.5 vs. 2,287.5 at 60%) while adding only 11% wall-clock overhead (4.25 s $\to$ 4.72 s per 1,000 steps on a T4 GPU). Importantly, this early advantage is not an artifact of giving ERP an unfair learning rate: in Stage 1 (Table 1), raising direct Adam's learning rate to `0.01` destabilizes training (only 1/2 seeds reached 66%, median 9,088.0 steps), whereas restricting updates to the half-dimensional ERP subspace stabilizes `lr=0.01` as a reliable optimum. Thus, dimensionality restriction itself (factor (a)) enables larger effective steps when moving from a random initialization $\theta_0$ toward a coarse, functional region of weight space. Invoking a 200M–3B parameter Transformer decoder at every step during this early traversal offers little practical justification relative to its heavy computational cost.
+1. **Rapid coarse model formation is driven by factor (a) and does not require a pretrained weight manifold.** From random initialization up to 60% test accuracy, ERP consistently outperforms direct Adam by **$1.34$–$1.38\times$** in step count (600.0 vs. 825.0 at 50%; 1,000.0 vs. 1,362.5 at 55%; 1,712.5 vs. 2,287.5 at 60%) while adding only 11% wall-clock overhead (4.25 s $\to$ 4.72 s per 1,000 steps on a T4 GPU). Importantly, this early advantage is not an artifact of giving ERP an unfair learning rate: in Stage 1 (Table 2), raising direct Adam's learning rate to `0.01` destabilizes training (only 1/2 seeds reached 66%, median 9,088.0 steps), whereas restricting updates to the half-dimensional ERP subspace stabilizes `lr=0.01` as a reliable optimum. Thus, dimensionality restriction itself (factor (a)) enables larger effective steps when moving from a random initialization $\theta_0$ toward a coarse, functional region of weight space. Invoking a 200M–3B parameter Transformer decoder at every step during this early traversal offers little practical justification relative to its heavy computational cost.
 2. **Late-stage polishing is the regime that tests factors (b) and (c).** Between 60% and 66% accuracy, the dynamics reverse: ERP requires 3,950.0 additional steps (and ERP + Norm requires 4,525.0) compared with 2,712.5 for direct Adam. Once coarse features are formed, fine-grained decision-boundary refinement encounters the approximation ceiling of a fixed *linear* random subspace. Overcoming this linear ceiling could still partly involve factor (b) (nonlinear reparameterization and architectural inductive bias of an untrained decoder); therefore, this late-stage refinement regime—improving performance once a model is already near a functional region—is precisely where comparing pretrained Theta against an untrained Theta decoder isolates the genuine contribution of pretraining (factor (c)).
 
 ### 4.2 Why Cumulative Steps to 66% Is Not an Essential Evaluation of Theta
@@ -158,7 +174,7 @@ Evaluating such an ERP-to-Theta switching protocol—measuring both step count a
 
 ### 4.4 Scope and Limitations of the Present Experiment
 
-Our direct Adam baseline (`lr=0.003`) reached 66% in 5,000.0 steps, which requires fewer steps than the NiNo baseline setup reported in [Knyazev et al., 2026] (7,934 steps) and is closer to their tuned Adam (5,656 steps). This gap likely reflects minor implementation differences in initialization, data preprocessing, or batch sampling. For this reason, we avoid drawing conclusions from absolute step counts across environments and base our interpretation strictly on within-environment relative comparisons and milestone trajectories. In addition, our experiments are limited to a single small-scale vision task (CIFAR-10 CNN) and a fixed compression ratio ($k/d = 0.5$); extending global ERP controls and testing the proposed ERP-to-Theta switching workflow on Tiny ViT, Higgs MLP, and larger networks is left for future work.
+As noted in Table 1, our direct Adam baseline (`lr=0.003`) reached 66% in 5,000.0 steps, which requires fewer steps than the NiNo baseline setup reported in [Knyazev et al., 2026] (7,934 steps) and is closer to their tuned Adam (5,656 steps). This gap likely reflects implementation differences in data augmentation, initialization, or batch sampling in our standalone PyTorch reimplementation. For this reason, we avoid drawing conclusions from absolute step counts across environments and base our interpretation strictly on within-environment relative comparisons and milestone trajectories. In addition, our experiments are limited to a single small-scale vision task (CIFAR-10 CNN) and a fixed compression ratio ($k/d = 0.5$); extending global ERP controls and testing the proposed ERP-to-Theta switching workflow on Tiny ViT, Higgs MLP, and larger networks is left for future work.
 
 ### 4.5 The Need for Parallel Control Studies on the Encoder (`Embed`)
 
