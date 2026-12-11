@@ -37,13 +37,45 @@ We evaluate a data- and architecture-agnostic global random subspace—implement
 ## Repository Structure
 
 - [`REPORT.md`](./REPORT.md) — Full technical report (motivation, ERP formulation, Stage 1 & Stage 2 results, ERP-to-Theta proposal, encoder-side control analysis, and references).
-- `experiments/` — Reproducible PyTorch script / Google Colab notebook (runs on a single free-tier T4 GPU in ~5–10 minutes).
+- [`experiments/cifar10_erp_control.py`](./experiments/cifar10_erp_control.py) — Standalone PyTorch script implementing `EfficientRandomProjectionFn` / `EfficientRandomProjector` (with numerical adjoint verification), Stage 1 learning-rate sweep, and Stage 2 10-seed phase-resolved benchmarking.
+
+---
+
+## Reproducing the Experiments
+
+### Requirements
+
+- Python 3.10+
+- PyTorch (2.x) and `torchvision`
+- A CUDA-capable GPU (tested on a single NVIDIA Tesla T4 in Google Colaboratory; typically completes in ~5–10 minutes)
+
+### Usage
+
+Run both Stage 1 (2-seed learning-rate sweep) and Stage 2 (10-seed main benchmark) and save the full JSON log:
+
+```bash
+python experiments/cifar10_erp_control.py --stage all --output-json results/stage1_stage2.json
+```
+
+Run Stage 2 only using the selected learning rates (`--lr-adam 0.003 --lr-erp 0.01 --lr-erp-norm 0.01`, which are the defaults):
+
+```bash
+python experiments/cifar10_erp_control.py --stage 2
+```
+
+Run Stage 1 only (e.g., to test different norm-clipping radii via `--max-norm-mult`):
+
+```bash
+python experiments/cifar10_erp_control.py --stage 1 --max-norm-mult 6.0
+```
+
+CIFAR-10 is downloaded automatically to `./data` (configurable via `--data-dir`) and kept resident on the GPU during training.
 
 ---
 
 ## Citation
 
-If you reference this technical report or the ERP formulation, please cite:
+If you reference this technical report, code, or the ERP formulation, please cite:
 
 - T. Sakai, *"A Global Random-Subspace Control Study on Theta's Latent-Space Optimization,"* Technical Report, Nagasaki University, Dec. 2026. `https://github.com/tsakailab/weight-space-erp-controls`
 - T. Sakai and A. Imiya, *"Practical Algorithms of Spectral Clustering: Toward Large-Scale Vision-Based Motion Analysis,"* in *Machine Learning for Vision-Based Motion Analysis*, Springer, pp. 3–26, 2011.
